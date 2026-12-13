@@ -10,7 +10,7 @@ http.createServer(async(req,res)=>{
   const name=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
   const file=name==='/'?harness:path.resolve(root,'.'+name);
   if(typeof file==='string'&&!file.startsWith(root)){res.writeHead(403).end();return;}
-  const type={'.html':'text/html; charset=utf-8','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png'}[path.extname(typeof file==='string'?file:file.pathname)]||'application/octet-stream';
+  const type={'.html':'text/html; charset=utf-8','.js':'text/javascript','.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp'}[path.extname(typeof file==='string'?file:file.pathname)]||'application/octet-stream';
   const data=await fs.readFile(file);
   res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store'}).end(data);
  }catch{res.writeHead(404).end();}

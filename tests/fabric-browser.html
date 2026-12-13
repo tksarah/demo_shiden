@@ -1,16 +1,86 @@
-<!doctype html><html lang="ja"><meta charset="utf-8"><title>髪・マントの画像比較</title><style>body{font:18px system-ui;background:#0e0b24;color:#eee;padding:20px}button{font:inherit;padding:12px}table{border-collapse:collapse;margin:20px 0}td,th{border:1px solid #76558b;padding:8px 16px}canvas{width:100%;max-width:1254px;background:#0e0b24}#result{font-weight:bold;color:#e4c38a}</style>
-<h1>待機アニメーションの画像比較</h1><p>元画像に対し、異なる風の時刻で左右の靴・脚・顔・本を比較します。ネットワーク接続は行いません。</p><button id="run">画像比較を実行</button><p id="result" role="status">準備完了</p><table><thead><tr><th>比較領域</th><th>最大変更画素数</th><th>結果</th></tr></thead><tbody id="metrics"></tbody></table><canvas id="preview" width="1254" height="1254"></canvas>
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>待機アニメーションとポーズの確認</title><style>
+body{font:16px system-ui;background:#0e0b24;color:#eee;padding:14px}button,select{font:inherit;padding:5px}table{border-collapse:collapse;margin:10px 0}td,th{border:1px solid #76558b;padding:3px 16px}canvas{width:100%;max-width:1254px;background:#0e0b24}#result{font-weight:bold;color:#e4c38a}h1{font-size:18px}#sheet{background:#241637;max-width:1400px;display:block}</style>
+<h1>待機アニメーションとポーズの確認</h1>
+<label>場面 <select id="which"></select></label> <button id="run">画像比較を実行</button>
+<p id="result" role="status">準備中…</p>
+<canvas id="sheet" width="1536" height="980"></canvas>
+<p>目を開いたまま、風の強さと向きを変えて比較します。ブロックチェーンへの接続は行いません。</p>
+<table><thead><tr><th>比較領域</th><th>最大変更画素数</th><th>結果</th></tr></thead><tbody id="metrics"></tbody></table>
+<canvas id="preview" width="1254" height="1254"></canvas>
 <script type="module">
-import {buildWorld} from '/world.js';
+import {makeRig,loadMagi,MagiPainter,STAGE} from '/magi-canvas.js';
+import {palmAt,depositAt} from '/magi-motion.js';
 const $=id=>document.getElementById(id),canvas=$('preview'),ctx=canvas.getContext('2d',{willReadFrequently:true});
-const regions={leftBoot:[545,1050,120,190],rightBoot:[670,1005,135,225],legs:[545,875,180,115],face:[500,285,225,145],book:[700,535,110,95],hair:[190,740,95,125],cape:[305,970,78,90]};
-async function dataURL(url){const blob=await(await fetch(url)).blob();return await new Promise(resolve=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.readAsDataURL(blob);});}
-const world=document.createElementNS('http://www.w3.org/2000/svg','svg');world.innerHTML=buildWorld();
-const defs=world.querySelector('defs').cloneNode(true),pose=world.querySelector('#pose-idle svg').cloneNode(true);
-const stage=document.createElementNS('http://www.w3.org/2000/svg','svg');stage.setAttribute('xmlns','http://www.w3.org/2000/svg');stage.setAttribute('width','1254');stage.setAttribute('height','1254');stage.setAttribute('viewBox','0 0 1254 1254');
-stage.append(defs);while(pose.firstChild)stage.append(pose.firstChild);
-for(const node of stage.querySelectorAll('image,feImage')){const href=node.getAttribute('href');if(href?.startsWith('./assets/')){node.setAttribute('href',await dataURL('/'+href.slice(2)));if(node.tagName==='feImage'){node.setAttribute('x','0');node.setAttribute('y','0');node.setAttribute('width','1254');node.setAttribute('height','1254');}}}
-async function render(t,reduced=false){stage.querySelector('#idle-fabric').setAttribute('filter',reduced?'none':'url(#idle-breeze)');const hair=stage.querySelector('#hair-wind'),cape=stage.querySelector('#cape-wind');hair.setAttribute('dx',Math.sin(t*.85)*92);hair.setAttribute('dy',Math.cos(t*.7)*143);cape.setAttribute('dx',Math.sin(t*.98+1.7)*84);cape.setAttribute('dy',Math.cos(t*.9+.9)*121);const image=new Image();image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(new XMLSerializer().serializeToString(stage));await image.decode();ctx.clearRect(0,0,1254,1254);ctx.drawImage(image,0,0);return ctx.getImageData(0,0,1254,1254).data;}
+const regions={leftBoot:[545,1050,120,190],rightBoot:[670,1005,135,225],legs:[545,875,180,115],face:[500,285,225,145],book:[700,535,110,95],staff:[280,251,90,100],hair:[190,740,95,125],cape:[305,970,78,90]};
+const images=await loadMagi();
+const rig=makeRig(images,'idle',1254);
+function render(t,reduced=false,blink=0){
+ ctx.clearRect(0,0,1254,1254);
+ ctx.drawImage(rig(t,reduced?0:1,blink),0,0);
+ return ctx.getImageData(0,0,1254,1254).data;
+}
 function changed(a,b,[x,y,w,h]){let n=0;for(let row=y;row<y+h;row++)for(let col=x;col<x+w;col++){const p=(row*1254+col)*4;if([0,1,2,3].some(k=>Math.abs(a[p+k]-b[p+k])>1))n++;}return n;}
-$('run').onclick=async()=>{try{$('run').disabled=true;$('result').textContent='比較中…';const base=await render(0),max=Object.fromEntries(Object.keys(regions).map(k=>[k,0]));for(const t of [1,3,6,9]){const next=await render(t);for(const [key,roi]of Object.entries(regions))max[key]=Math.max(max[key],changed(base,next,roi));}const normal=await render(0,true),reduced=await render(9,true),still=changed(normal,reduced,[0,0,1254,1254]);const checks=Object.entries(max).map(([key,value])=>({key,value,ok:['hair','cape'].includes(key)?value>20:value===0}));checks.push({key:'reducedMotion',value:still,ok:still===0});$('metrics').innerHTML=checks.map(r=>`<tr><td>${r.key}</td><td>${r.value}</td><td>${r.ok?'PASS':'FAIL'}</td></tr>`).join('');$('result').textContent=checks.every(r=>r.ok)?'PASS：足・体は固定、髪とマントだけが揺れます。':'FAIL：比較表を確認してください。';await render(6);}catch(error){$('result').textContent='ERROR: '+error.message;}finally{$('run').disabled=false;}};
+
+$('run').onclick=()=>{
+ const base=render(0),max=Object.fromEntries(Object.keys(regions).map(k=>[k,0]));
+ for(const t of [1,3,6,9]){
+  const next=render(t);
+  for(const [key,roi] of Object.entries(regions))max[key]=Math.max(max[key],changed(base,next,roi));
+ }
+ const still=changed(render(0,true),render(9,true),[0,0,1254,1254]);
+ const checks=Object.entries(max).map(([key,value])=>({key,value,ok:['hair','cape'].includes(key)?value>20:value===0}));
+ checks.push({key:'reducedMotion',value:still,ok:still===0});
+ const blinked=render(0,false,1);
+ // Compare each eyelid separately, including the feather at the outer corners.
+ const eyelids=changed(base,blinked,[482,319,126,104])+changed(base,blinked,[614,279,116,100]);
+ const outside=changed(base,blinked,[0,0,1254,1254])-eyelids;
+ checks.push({key:'blink',value:eyelids,ok:eyelids>100},{key:'outsideEyelids',value:outside,ok:outside===0});
+ $('metrics').innerHTML=checks.map(r=>`<tr><td>${r.key}</td><td>${r.value}</td><td>${r.ok?'PASS':'FAIL'}</td></tr>`).join('');
+ $('result').textContent=checks.every(r=>r.ok)?'PASS　足・体は固定され、髪とマントが揺れます。':'FAIL　比較表を確認してください。';
+ render(6);
+};
+const board=$('sheet').getContext('2d');
+const sample=document.createElement('canvas'),painter=new MagiPainter(sample,images);
+const scenes={
+ '本を開く':[1.32,1.44,1.54,1.62,1.72,1.84],
+ '魔法を放つ':[8.68,8.79,8.88,8.96,9.05,9.16],
+ '見守る':[14.68,14.81,14.92,15.02,15.13,15.26],
+ '受け取る':[29,29.12,29.22,29.30,29.40,29.52],
+ 'ジャンプ':[31.99,32.1,32.25,32.43,32.76,33.19],
+ 'しまう':[35.86,36.08,36.2,36.32,36.44,36.6],
+ '立ち上がる':[41.75,41.9,42.02,42.13,42.25,42.4],
+ '報酬なし':[29,29.13,29.24,29.34,29.44,29.57],
+ 'まばたき':[2.79,2.83,2.87,2.91,2.95,3.03],
+ 'コインの軌道':[31.99,32.76,35.9,36.11,36.24,39.98]
+};
+for(const scene of Object.keys(scenes))$('which').add(new Option(scene,scene));
+async function sampleScene(){
+ const scene=$('which').value;
+ const reward=scene!=='報酬なし';
+ board.clearRect(0,0,1536,980);
+ for(const [i,time] of scenes[scene].entries()){
+  const t=scene==='まばたき'?0:time;
+  painter.draw(t,time,reward,false);
+  await Promise.all([...painter.cache.slots.values()].map(slot=>slot.loaded));
+  if($('which').value!==scene)return;
+  if([...painter.cache.slots.values()].some(slot=>slot.failed))throw Error('Missing atlas');
+  const m=painter.draw(t,time,reward,false);
+  board.save();
+  board.translate(i%3*512,Math.floor(i/3)*490);
+  board.scale(512/762,512/762);
+  board.fillStyle='#a17aba';
+  board.fillRect(0,738-STAGE.top,762,1);
+  board.drawImage(sample,0,0);
+  if(t>=31.9&&t<40&&reward) {
+   const [x,y]=t<36?palmAt(t,m):depositAt(t,m);
+   board.beginPath();board.arc(x,y-STAGE.top,16,0,Math.PI*2);board.fillStyle='gold';board.fill();
+  }
+  board.font='24px monospace';board.fillStyle='white';board.fillText(time+'  '+(m.sheet?m.sheet+' '+m.index:m.pose),240,697);
+  board.restore();
+ }
+}
+$('which').onchange=sampleScene;
+$('run').click();
+await sampleScene();
 </script></html>
