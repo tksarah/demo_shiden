@@ -1,7 +1,17 @@
 import {STAGES,LOOP_MS} from './engine.js';
 export const POT='YQnbw3h6couUX48Ghs3qyzhdbyxA3Gu9KQCoi8z2CPBf9N3';
 export const RPC=['https://shiden-rpc.n.dwellir.com','https://evm.shiden.astar.network'];
-export const SPECS=[2208,2300,2400,2500];
+// Old recordings predate the format check. New reads are validated against
+// the agreed on-chain metadata before a format tag can be attached.
+export const LIVE_FORMAT='shiden-collator/v1';
+const legacySpecs=new Set([2208,2300,2400,2500]);
+export function validSpecVersion(version){
+ return Number.isInteger(version)&&version>0&&version<=0xffffffff;
+}
+export function validRuntimeEvidence(e){
+ return validSpecVersion(e?.runtimeSpecVersion)&&(e.runtimeFormat===LIVE_FORMAT||
+  (e.runtimeFormat===undefined&&legacySpecs.has(e.runtimeSpecVersion)));
+}
 const idle=Object.freeze({key:'idle',pose:'idle',speech:'次の出番を待とう。'});
 const noReward=Object.freeze({key:'rest',pose:'idle',speech:'つながった！'});
 export function roundedSDN(value,digits=4){
@@ -15,7 +25,7 @@ export function balances({free,reserved,frozen,existentialDeposit,allLocked=fals
  return {freePlanck:f.toString(),reservedPlanck:r.toString(),frozenPlanck:z.toString(),totalPlanck:(f+r).toString(),transferablePlanck:(allLocked||f<held?0n:f-held).toString()};
 }
 export function validateLiveRecord(r,walletAddress){
- if(!walletAddress||!r||r.mode!=='live'||r.author!==walletAddress||!/^\d+$/.test(r.blockNumber)||BigInt(r.blockNumber)<=0n||!/^0x[0-9a-f]{64}$/.test(r.blockHash)||!Number.isFinite(Date.parse(r.occurredAt))||!/^\d{1,39}$/.test(r.rewardPlanck)||r.evidence?.rpcMatches!==2||!SPECS.includes(r.evidence.runtimeSpecVersion)||r.evidence.lastAuthoredBlock!==r.blockNumber||BigInt(r.evidence.previousAuthoredBlock)>=BigInt(r.blockNumber))throw new Error('Invalid live authorship');
+ if(!walletAddress||!r||r.mode!=='live'||r.author!==walletAddress||!/^\d+$/.test(r.blockNumber)||BigInt(r.blockNumber)<=0n||!/^0x[0-9a-f]{64}$/.test(r.blockHash)||!Number.isFinite(Date.parse(r.occurredAt))||!/^\d{1,39}$/.test(r.rewardPlanck)||r.evidence?.rpcMatches!==2||!validRuntimeEvidence(r.evidence)||r.evidence.lastAuthoredBlock!==r.blockNumber||BigInt(r.evidence.previousAuthoredBlock)>=BigInt(r.blockNumber))throw new Error('Invalid live authorship');
  if(BigInt(r.rewardPlanck)>0n&&(!r.transfer||r.transfer.from!==POT||r.transfer.to!==walletAddress||r.transfer.amountPlanck!==r.rewardPlanck||r.transfer.phase!=='Initialization'||!Number.isSafeInteger(r.transfer.eventIndex)||r.transfer.eventIndex<0))throw new Error('Invalid live reward');
  const expected='live:'+r.blockHash+':'+(r.transfer?.eventIndex??'authored');if(r.eventId!==expected)throw new Error('Invalid event identifier');
  return r;

@@ -1,5 +1,6 @@
 
 import {LOOP_MS,STAGES} from './engine.js';
+import {validRuntimeEvidence} from './live-core.js';
 export const MAX_IMPORT_BYTES=8*1024*1024;
 const MAX_RECORDS=10000;
 const statuses=new Set(['confirmed','confirmed_extra']);
@@ -83,7 +84,7 @@ export function parseReplayJSON(text,{walletAddress}={}){
   if(height<=0n||height>finalized||typeof r.blockHash!=='string'||!/^0x[0-9a-f]{64}$/.test(r.blockHash)||typeof r.parentHash!=='string'||!/^0x[0-9a-f]{64}$/.test(r.parentHash))fail('ブロックの確定情報が不正です。');
   const occurredAt=date(r.occurredAt),t=r.transfer,e=r.evidence;
   if(r.author!==walletAddress||t?.from!==POT_ADDRESS||t.to!==walletAddress||amount(t.amountPlanck,'転送額')!==reward||reward<=0n||!Number.isInteger(t.eventIndex)||t.eventIndex<0||t.phase!=='Initialization')fail('PotStakeからの報酬転送を確認できません。');
-  if(e?.rpcMatches!==2||integer(e.lastAuthoredBlock,'生成ブロック')!==blockNumber||BigInt(integer(e.previousAuthoredBlock,'前回生成ブロック'))>=height||![2208,2300,2400,2500].includes(e.runtimeSpecVersion))fail('自ブロックの検証根拠が不正です。');
+  if(e?.rpcMatches!==2||integer(e.lastAuthoredBlock,'生成ブロック')!==blockNumber||BigInt(integer(e.previousAuthoredBlock,'前回生成ブロック'))>=height||!validRuntimeEvidence(e))fail('自ブロックの検証根拠が不正です。');
   const normalized={mode:'replay',eventId:'chain:'+r.blockHash+':'+t.eventIndex,blockNumber,blockHash:r.blockHash,occurredAt,rewardPlanck:reward.toString(),extraPlanck:'0',sourceCount:2,eventIndex:t.eventIndex};
   if(blocks.has(blockNumber)){if(JSON.stringify(blocks.get(blockNumber))!==JSON.stringify(normalized))fail('同じブロックに矛盾する記録があります。');duplicates++;continue;}
   if(hashes.has(r.blockHash))fail('重複ハッシュのブロック番号が一致しません。');

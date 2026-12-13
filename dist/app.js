@@ -43,7 +43,7 @@ function draw(){
   speechCaption.textContent=engine.stage.speech;
   el['network-status'].textContent=phase==='verifying'?'検証中…':phase==='accepted'?'採用！':'';
   cinema.dataset.phase=phase;cinema.dataset.cycle=String(engine.cycle);
-  $('announcer').textContent=({idle:'新しいブロックを待っています',creating:'Magiがブロックを生成しています',sending:'ブロックをShiden Networkへ送っています',verifying:'ネットワークが受け取り、検証と採用を待っています',accepted:'検証が終わり、ブロックがチェーンに採用されました',reward:'確認済みのSDN報酬を受け取りました',stowing:'受け取ったSDNをお財布へしまいます',rest:'次のブロックを作る準備をしています'})[phase];
+  $('announcer').textContent=({idle:livePosition(),creating:'Magiがブロックを生成しています',sending:'ブロックをShiden Networkへ送っています',verifying:'ネットワークが受け取り、検証と採用を待っています',accepted:'検証が終わり、ブロックがチェーンに採用されました',reward:'確認済みのSDN報酬を受け取りました',stowing:'受け取ったSDNをお財布へしまいます',rest:'次のブロックを作る準備をしています'})[phase];
   if(phase==='accepted'||phase==='reward')chime(phase);
   lastPhase=phase;
  }
@@ -130,7 +130,7 @@ function draw(){
  const shown=engine.walletTotal.toString();if(shown!==lastWallet){if(engine.walletTotal>0n)chime('stowed');lastWallet=shown;}
  const celebrating=hasReward&&t>=29&&t<36;opacity('celebration',celebrating?1:0);
  for(let i=0;i<12;i++){const theta=i*Math.PI*2/12;const radius=130+(reduced?0:Math.sin(t*1.7+i)*17);const x=350+Math.cos(theta)*radius*1.25,y=440+Math.sin(theta)*radius;transform('spark-'+i,`translate(${x} ${y}) scale(${reduced?.5:.4+(Math.sin(t*2+i)+1)*.25})`);}
- $('time').textContent=phase==='idle'?'待機中':'00:'+String(Math.floor(t)).padStart(2,'0');$('progress').style.width=(t/45*100)+'%';
+ $('time').textContent=phase==='idle'?(liveStatus.state==='error'?'再試行待ち':liveStatus.state==='connecting'?'接続中':'待機中'):'00:'+String(Math.floor(t)).padStart(2,'0');$('progress').style.width=(t/45*100)+'%';
  cinema.dataset.walletPlanck=engine.walletTotal.toString();cinema.dataset.confirmedPlanck=engine.total.toString();
 }
 function report(now){
@@ -170,16 +170,31 @@ function summarizeDataset(data){
  const stamp=v=>new Date(v).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',hour12:false});
  return (data.fixture?'検証用の架空記録 / ':'')+data.records.length+'件 / '+formatExactSDN(data.totalPlanck)+' SDN\n'+stamp(start)+' 〜 '+stamp(end)+' JST\n'+(data.sourceKind==='chain'?'PotStake転送・自ブロック・確定履歴をRPC2系統で照合':'Guardianの確認済み報酬記録')+(data.excluded?' / 未確認 '+data.excluded+'件を除外':'')+(data.duplicates?' / 重複 '+data.duplicates+'件を除外':'')+(data.historyGap?'\n履歴欠損あり。欠損分は含みません。':'')+(data.fetchedAt?'\n取得: '+stamp(data.fetchedAt)+' JST':'')+'\n読み込んだ記録だけの合計です。';
 }
+function livePosition() {
+ if (liveStatus.state==='error') return liveStatus.label;
+ if (liveStatus.state==='connecting') return 'Shiden に接続中…';
+ if (liveStatus.state==='recovering') return '新着記録を照合中…';
+ return '新しいブロックを待っています';
+}
 function updateReplayInfo(){
  const replay=engine.mode==='replay',live=engine.mode==='live',d=engine.dataset,r=engine.record;
+ if(live&&!r&&$('announcer').textContent!==livePosition()) $('announcer').textContent=livePosition();
  $('mode-label').textContent=live?'LIVE':replay?(d.fixture?'TEST':'REPLAY'):'DEMO';
  $('mode-detail').textContent=live?'・確定後の再現':replay?(d.fixture?'・架空の検証用記録':'・実績 / 時間は演出'):'・架空データ';
  $('mode-badge').classList.toggle('replay',replay);$('mode-badge').classList.toggle('live',live);$('mode-badge').classList.toggle('stale',live&&liveStatus.state==='error');
  $('balance-label').textContent=live?'保有総額':replay?'再生累計':'デモ累計';
  $('record-link').hidden=!r;$('record-date').textContent=r?new Date(r.occurredAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',hour12:false})+' JST':'';
  if(r){$('record-link').textContent='#'+BigInt(r.blockNumber).toLocaleString('en-US');$('record-link').href='https://shiden.subscan.io/block/'+r.blockNumber;}
- $('record-position').textContent=live?(r?'確定したブロックを上映中':'新しいブロックを待っています'):replay?(engine.recordIndex+1)+' / '+d.records.length:'星の魔法でブロックをつくろう';
- $('replay-note').textContent=live?(liveStatus.state==='recovering'?'復帰した記録を照合中…':r?'1件45秒の再現演出':'新着を自動で取得します'):replay?(engine.repeated?'再上映・累計の追加なし':'記録の再現・1件45秒'):'架空データ';
+ $('record-position').textContent=live?(r?'確定したブロックを上映中':livePosition()):replay?(engine.recordIndex+1)+' / '+d.records.length:'星の魔法でブロックをつくろう';
+ if(live){
+  let note=r?'1件45秒の再現演出':'新着を自動で取得します';
+  if(liveStatus.state==='connecting') note='確定データを取得しています';
+  if(liveStatus.state==='recovering') note='前回の続きから取得しています';
+  if(liveStatus.state==='error') note=r?liveStatus.label+' · 自動再試行':'自動で再試行します';
+  $('replay-note').textContent=note;
+ }else{
+  $('replay-note').textContent=replay?(engine.repeated?'再上映・累計の追加なし':'記録の再現・1件45秒'):'架空データ';
+ }
  $('recovery-summary').hidden=!live||!liveEngine.skippedCount;$('recovery-summary').textContent=liveEngine.skippedCount+'件を集約 / '+roundedSDN(liveEngine.skippedPlanck,6)+' SDN';
  $('restart').title=live?'演出をリセットして新着を待つ':'最初から再生';$('restart').setAttribute('aria-label',$('restart').title);
 }
@@ -188,14 +203,38 @@ function drawReadout(now){
  if(target!==null&&(!balanceAt||target!==balanceTarget)){balanceFrom=balanceAt?balanceShown:target;balanceTarget=target;balanceAt=now;}
  const q=reduced?1:ease((now-balanceAt)/800);balanceShown=balanceFrom+(balanceTarget-balanceFrom)*BigInt(Math.round(q*1000))/1000n;
  $('balance-number').textContent=live?(snapshot?roundedSDN(balanceShown,4):'—'):roundedSDN(engine.walletTotal,4);
- $('balance-sync').textContent=live?(liveStatus.state==='error'?'更新待ち · 最後に確認できた残高':!snapshot?'確定残高を照合中…':liveEngine.pendingDisplayPlanck>0n?'収納後に反映 · 最新残高は詳細':liveEngine.snapshot&&BigInt(liveEngine.snapshot.lastAuthoredBlock)>BigInt(snapshot.blockNumber)?'報酬記録を照合中 · 最新残高は詳細':'確定残高 · '+new Date(snapshot.occurredAt).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour12:false})+' JST'):'上映した報酬の合計';
+ $('balance-sync').textContent=live?(liveStatus.state==='error'?(snapshot?'前回の確定残高を表示中':'残高を取得できません'):!snapshot?'確定残高を照合中…':liveEngine.pendingDisplayPlanck>0n?'収納後に反映 · 最新残高は詳細':liveEngine.snapshot&&BigInt(liveEngine.snapshot.lastAuthoredBlock)>BigInt(snapshot.blockNumber)?'報酬記録を照合中 · 最新残高は詳細':'確定残高 · '+new Date(snapshot.occurredAt).toLocaleTimeString('ja-JP',{timeZone:'Asia/Tokyo',hour12:false})+' JST'):'上映した報酬の合計';
  const reward=engine.mode==='demo'?'125000000000000000':engine.record?.rewardPlanck;
  const show=engine.elapsed>=29000&&engine.elapsed<42000&&reward&&BigInt(reward)>0n;
  $('reward-display').hidden=!show;if(show)$('reward-display').textContent='今回 +'+roundedSDN(reward,6)+' SDN';
  document.querySelector('.balance-area').classList.toggle('stowing',!!show&&engine.elapsed>=36000);
  if($('balance-dialog').open)renderBalanceDetails();
 }
-function renderBalanceDetails(){const s=liveEngine.snapshot;if(engine.mode!=='live'){$('balance-content').textContent='再生累計: '+formatExactSDN(engine.walletTotal.toString())+' SDN\n実残高とは別の表示です。';return;}$('balance-content').textContent=s?'最新の確定保有総額: '+formatExactSDN(s.totalPlanck)+' SDN\n画面の保有総額: '+(liveEngine.displayedBalancePlanck===null?'照合中':formatExactSDN(liveEngine.displayedBalancePlanck.toString())+' SDN')+'\n収納待ちの報酬: '+formatExactSDN(liveEngine.pendingDisplayPlanck.toString())+' SDN\n送金可能額: '+formatExactSDN(s.transferablePlanck)+' SDN\nFree: '+formatExactSDN(s.freePlanck)+' SDN\nReserved: '+formatExactSDN(s.reservedPlanck)+' SDN\nFrozen（内数）: '+formatExactSDN(s.frozenPlanck)+' SDN\n確定ブロック: #'+s.blockNumber+'\n記録日時: '+new Date(s.occurredAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST\n取得日時: '+new Date(s.fetchedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST\nアドレス: '+s.address+'\n\n'+(liveStatus.state==='error'?'更新待ち: '+liveStatus.message:'公開RPC 2系統で一致')+'\n今回の報酬: '+(engine.record?formatExactSDN(engine.record.rewardPlanck)+' SDN':'—'):'公開RPCの確定残高を照合しています。'+(liveStatus.message?'\n'+liveStatus.message:'');}
+function renderBalanceDetails(){
+ const s=liveEngine.snapshot, content=$('balance-content');
+ if(engine.mode!=='live'){
+  content.textContent='再生累計: '+formatExactSDN(engine.walletTotal.toString())+' SDN\n実残高とは別の表示です。';
+  return;
+ }
+ const issue=liveStatus.state==='error'?liveStatus.label+'\n'+liveStatus.message+' 自動で再試行します。':'';
+ if(!s){
+  content.textContent=issue||'公開RPCの確定残高を照合しています。';
+  return;
+ }
+ const exact=value=>formatExactSDN(value)+' SDN';
+ const date=value=>new Date(value).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' JST';
+ const displayed=liveEngine.displayedBalancePlanck;
+ content.textContent=[
+  (issue?'最後に確認した保有総額: ':'最新の確定保有総額: ')+exact(s.totalPlanck),
+  '画面の保有総額: '+(displayed===null?'照合中':exact(displayed.toString())),
+  '収納待ちの報酬: '+exact(liveEngine.pendingDisplayPlanck.toString()),
+  '送金可能額: '+exact(s.transferablePlanck),
+  'Free: '+exact(s.freePlanck),'Reserved: '+exact(s.reservedPlanck),'Frozen（内数）: '+exact(s.frozenPlanck),
+  '確定ブロック: #'+s.blockNumber,'記録日時: '+date(s.occurredAt),'取得日時: '+date(s.fetchedAt),
+  'アドレス: '+s.address,'',issue||'公開RPC 2系統で一致',
+  '今回の報酬: '+(engine.record?exact(engine.record.rewardPlanck):'—')
+ ].join('\n');
+}
 $('balance-detail').addEventListener('click',()=>{renderBalanceDetails();$('balance-dialog').showModal();});$('balance-close').addEventListener('click',()=>$('balance-dialog').close());
 function replaceEngine(next){
  stopSounds();engine=next;lastPhase='';lastCycle=-1;lastWallet='0.000';activeMs=0;frames=0;maxFrameGap=0;previous=performance.now();startedAt=Date.now();liveSession.setActive(engine.mode==='live'&&!document.hidden);updatePause();updateReplayInfo();if(ready){draw();report(previous);}
